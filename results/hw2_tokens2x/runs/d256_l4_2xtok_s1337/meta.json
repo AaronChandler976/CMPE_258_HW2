@@ -1,0 +1,20 @@
+{
+ "name": "d256_l4_2xtok",
+ "seed": 1337,
+ "date": "2026-11-27T17:56:02",
+ "git": {
+  "commit": "8418fc1bae85657190f11749483bf2e729b9702c",
+  "branch": "main",
+  "dirty": true
+ },
+ "host": "vm",
+ "platform": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+ "python": "3.13.18",
+ "torch": "2.15.0+cu132",
+ "device": "cpu (precision=fp32, compile=no)",
+ "world_size": 1,
+ "command": "nanolm/train.py --config nanolm/configs/laptop/L4q_gpt_fineweb_quick.yaml model.dim=256 model.n_layers=4 model.n_heads=4 train.max_steps=1000 train.eval_every=125 train.max_time_sec=0 name=d256_l4_2xtok seed=1337 run_dir=outputs/nanolm/sweeps/hw2_tokens2x/d256_l4_2xtok_s1337 tags=[\"hw2_tokens2x\"]",
+ "tags": [
+  "hw2_tokens2x"
+ ]
+}

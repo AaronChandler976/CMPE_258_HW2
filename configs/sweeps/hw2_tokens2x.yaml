@@ -1,0 +1,8 @@
+# HW2 Part 3 follow-up: "2x model or 2x tokens?" -- d256_l4 from hw2_scaling trained on 2x the tokens
+# (1000 steps x 16k = 16.4M tokens), same recipe (L4q defaults: SwiGLU, Muon + WSD), same seed.
+# Compare with hw2_scaling d256_l4 (1x tokens) and d320_l5 (~2x non-embedding params, 1x tokens).
+name: hw2_tokens2x
+base: ../laptop/L4q_gpt_fineweb_quick.yaml
+seeds: [1337]
+runs:
+  - {name: d256_l4_2xtok, overrides: {model.dim: 256, model.n_layers: 4, model.n_heads: 4, train.max_steps: 1000, train.eval_every: 125}}

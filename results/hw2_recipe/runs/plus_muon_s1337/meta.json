@@ -1,0 +1,20 @@
+{
+ "name": "plus_muon",
+ "seed": 1337,
+ "date": "2026-11-27T14:16:50",
+ "git": {
+  "commit": "8418fc1bae85657190f11749483bf2e729b9702c",
+  "branch": "main",
+  "dirty": true
+ },
+ "host": "vm",
+ "platform": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39",
+ "python": "3.13.18",
+ "torch": "2.15.0+cu132",
+ "device": "cpu (precision=fp32, compile=no)",
+ "world_size": 1,
+ "command": "nanolm/train.py --config nanolm/configs/laptop/L4q_gpt_fineweb_quick.yaml model.norm=\"rmsnorm\" model.pos=\"rope\" model.mlp=\"gelu\" model.bias=false train.optimizer=\"muon\" train.matrix_lr=0.02 train.lr=\"3e-3\" train.embed_lr=\"3e-3\" train.schedule=\"wsd\" train.warmdown_frac=0.3 train.min_lr_frac=0.0 train.max_time_sec=0 name=plus_muon seed=1337 run_dir=outputs/nanolm/sweeps/hw2_recipe/plus_muon_s1337 tags=[\"hw2_recipe\"]",
+ "tags": [
+  "hw2_recipe"
+ ]
+}

@@ -1,0 +1,10 @@
+# Python 3.10+; versions used for this homework in parentheses
+torch        # 2.15.0 (CPU)
+numpy
+pyyaml
+pandas
+matplotlib
+scipy
+sentencepiece
+tiktoken
+huggingface_hub
