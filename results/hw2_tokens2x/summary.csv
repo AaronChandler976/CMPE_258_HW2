@@ -1,0 +1,2 @@
+name,seed,arch,params,params_non_embedding,steps,tokens_seen,train_time_sec,tok_per_sec,peak_mem_mb,device,world_size,dataset,tokenizer,val_loss,val_bpb,val_ppl,val_acc,val_tokens,val_bytes,val_bytes_per_token,eval_time_sec,run_dir
+d256_l4_2xtok,1337,gpt,3408128,3145984,1000,16384000,1306.68,12539,0.0,"cpu (precision=fp32, compile=no)",1,fineweb10B_sp1024,sp:data/golf/tokenizers/fineweb_1024_bpe.model,3.1410169746542245,1.8841896917734489,23.127374857225334,0.32904767990112305,2097152,5043710,2.4050283432006836,43.73,outputs/nanolm/sweeps/hw2_tokens2x/d256_l4_2xtok_s1337

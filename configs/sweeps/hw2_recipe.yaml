@@ -1,0 +1,26 @@
+# HW2 Part 2: the training recipe at laptop/L4q_gpt_fineweb_quick size (4 x 256, 1000 steps x 16k tokens = 16.4M tokens).
+# One change at a time. GELU MLP throughout (SwiGLU is not part of the HW chain).
+# The 2x2 {cosine, WSD} x {AdamW, Muon} block separates the schedule from the optimizer (§2.2.2):
+#   plus_wsd_adamw = the tutorial's control (WSD without Muon); muon_cosine = Muon without WSD.
+name: hw2_recipe
+base: ../laptop/L4q_gpt_fineweb_quick.yaml
+seeds: [1337, 42]
+runs:
+  - name: gpt2_textbook
+    overrides: {model.norm: layernorm, model.pos: learned, model.mlp: gelu, model.bias: true,
+                train.optimizer: adamw, train.lr: 1e-3, train.embed_lr: 0.0, train.schedule: cosine, train.min_lr_frac: 0.1}
+  - name: plus_rmsnorm_rope
+    overrides: {model.norm: rmsnorm, model.pos: rope, model.mlp: gelu, model.bias: false,
+                train.optimizer: adamw, train.lr: 1e-3, train.embed_lr: 0.0, train.schedule: cosine, train.min_lr_frac: 0.1}
+  - name: plus_wsd_adamw
+    overrides: {model.norm: rmsnorm, model.pos: rope, model.mlp: gelu, model.bias: false,
+                train.optimizer: adamw, train.lr: 1e-3, train.embed_lr: 0.0, train.schedule: wsd, train.warmdown_frac: 0.3, train.min_lr_frac: 0.0}
+  - name: plus_muon
+    overrides: {model.norm: rmsnorm, model.pos: rope, model.mlp: gelu, model.bias: false,
+                train.optimizer: muon, train.matrix_lr: 0.02, train.lr: 3e-3, train.embed_lr: 3e-3, train.schedule: wsd, train.warmdown_frac: 0.3, train.min_lr_frac: 0.0}
+  - name: muon_cosine        # control: Muon with the cosine schedule
+    overrides: {model.norm: rmsnorm, model.pos: rope, model.mlp: gelu, model.bias: false,
+                train.optimizer: muon, train.matrix_lr: 0.02, train.lr: 3e-3, train.embed_lr: 3e-3, train.schedule: cosine, train.min_lr_frac: 0.1}
+  - name: textbook_plus_rope   # diagnostic: split the RMSNorm/RoPE gain -- textbook (LayerNorm, biases) but RoPE positions
+    overrides: {model.norm: layernorm, model.pos: rope, model.mlp: gelu, model.bias: true,
+                train.optimizer: adamw, train.lr: 1e-3, train.embed_lr: 0.0, train.schedule: cosine, train.min_lr_frac: 0.1}

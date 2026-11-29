@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CMPE 258 HW2 Report</title>
+<style>
+  @page { size: Letter; margin: 0.6in 0.65in 0.7in 0.65in; }
+  :root { --ink: #1a1a1a; --muted: #555; --rule: #1a1a1a; --line: #d4d4d4; --head: #f2f2f2; --accent: #1f4e8c; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Carlito", "Calibri", "Inter", sans-serif; font-size: 10.2pt; line-height: 1.33; color: var(--ink); margin: 0; background: #fff; }
+  h1 { font-size: 17pt; margin: 0 0 2px; font-weight: 700; letter-spacing: -0.1px; }
+  .byline { color: var(--muted); font-size: 10pt; margin-bottom: 10px; }
+  h2 { font-size: 12.5pt; margin: 14px 0 5px; padding-bottom: 2px; border-bottom: 1.2px solid var(--rule); break-after: avoid; }
+  h3 { font-size: 11pt; margin: 10px 0 4px; break-after: avoid; }
+  p { margin: 0 0 6px; text-align: left; }
+  ol, ul { margin: 2px 0 6px; padding-left: 20px; }
+  li { margin-bottom: 2px; }
+  sup { line-height: 0; font-size: 70%; }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8.3pt; background: #f4f4f4; padding: 0 2px; border-radius: 2px; }
+  table { border-collapse: collapse; font-size: 9.2pt; margin: 4px 0 4px; width: 100%; }
+  tr { break-inside: avoid; }
+  .tbl { }
+  th, td { border: 0.6pt solid var(--line); padding: 2px 6px; vertical-align: top; }
+  th { background: var(--head); text-align: left; font-weight: 700; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.sub td { color: var(--muted); font-style: italic; }
+  .note { font-size: 9pt; color: var(--muted); margin: 2px 0 8px; }
+  figure { margin: 6px 0 8px; break-inside: avoid; }
+  figure img { width: 100%; display: block; }
+  figcaption { font-size: 9pt; color: #333; margin-top: 3px; }
+  figcaption b { color: var(--ink); }
+  .row { display: flex; gap: 14px; align-items: flex-start; break-inside: avoid; }
+  .row > figure { margin: 6px 0 8px; }
+  .q { margin-bottom: 7px; }
+  .q b.lead { color: var(--ink); }
+  .keep { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<h1>CMPE 258 HW2 Report — Tokenizers and Pre-training on Web Text (Parts 1–2)</h1>
+<div class="byline">Aaron Chandler · CMPE 258, Fall 2026 · November 29, 2026</div>
+
+<h2>1. Question and hypothesis</h2>
+<p>The goal is to separate the effect of an idea from the effect of its budget. Hypotheses, stated before running:</p>
+<ol>
+  <li><b>Tokenizers.</b> A larger vocabulary packs more text into each token, so at a fixed token budget it sees the 1 MB corpus more often and should overfit. Small vocabularies should win on final bits-per-byte (bpb).</li>
+  <li><b>Recipe.</b> As in tutorial §2.2.2, the largest gains should come from optimization (WSD schedule, then Muon), with a smaller gain from RMSNorm and RoPE.</li>
+  <li><b>Scaling.</b> At a fixed token budget, bpb should fall roughly linearly in log(parameters) and then flatten, because larger models get far fewer than the compute-optimal 20 tokens per parameter.</li>
+</ol>
+
+<h2>2. Setup</h2>
+<p>Every experiment is a config or sweep file run with the <code>nanolm</code> library (DeepDataMiningLearning commit <code>8418fc1</code>). No library code was changed: my only additions are four sweep files in <code>configs/sweeps/</code>. All 29 runs used one cloud machine with <b>4 CPU cores and no GPU</b> (fp32, PyTorch 2.15.0) and took 12.8 hours in total. Wall-clock caps were turned off (<code>train.max_time_sec=0</code>), so every run trained for its full token budget. The metric is validation bpb, and every paired difference uses the same seeds for both configurations.</p>
+<p><b>Part 1 (tokenizers).</b> The laptop model <code>L3_tokenizer</code>: a 4-layer, 256-wide Transformer (RMSNorm, RoPE, SwiGLU, dropout 0.1) trained with AdamW and a cosine schedule on Tiny Shakespeare. Every tokenizer gets the same 2,000 steps × 8,192 tokens = 16.4M training tokens. I ran 6 of the 8 tokenizers in <code>laptop_tokenizers.yaml</code> with seed 1337. GPT-2 BPE was left out because it is very slow on a CPU. The word-8192 runs also used seed 42.</p>
+<p><b>Part 2 (training recipe).</b> The <code>L4q_gpt_fineweb_quick</code> size: 4 layers × 256 wide, 4 heads, context 512, on FineWeb with the 1,024-token sp1024 tokenizer, for 1,000 steps × 16,384 = 16.4M tokens (about 0.3 PFLOP per run). The chain changes one thing at a time: the textbook GPT (LayerNorm, learned positions, GELU, biases, AdamW + cosine), then RMSNorm/RoPE without biases, then the WSD schedule, then Muon. A control (Muon with the cosine schedule, §2.2.2) completes a 2 × 2 grid of schedule × optimizer, and a diagnostic adds only RoPE to the textbook model. All use GELU and seeds 1337 and 42. bpb is measured on the first 2.1M validation tokens.</p>
+<p><b>Part 3 (scaling).</b> Five sizes from 128 × 2 to 384 × 6 (dim × layers, head size 64), all trained on the same 8.19M tokens (500 steps) with the L4q default recipe (RMSNorm, RoPE, SwiGLU, Muon + WSD), seed 1337. FLOPs are estimated as 6·N·D with N the non-embedding parameters. One more run trains the 256 × 4 model on 2× the tokens (16.4M), to compare a 2× larger model with 2× more data directly.</p>
+
+<h2>3. Results</h2>
+<h3>3.1 Tokenizers</h3>
+<div class="tbl"><table>
+  <tr><th>Tokenizer</th><th class="n">Vocab</th><th class="n">Bytes/token</th><th class="n">Passes</th><th class="n">Final val bpb</th><th class="n">Best val bpb (step)</th><th class="n">Final − best</th><th class="n">Per-token ppl</th></tr>
+  <tr><td>Character</td><td class="n">65</td><td class="n">1.00</td><td class="n">16.3</td><td class="n">2.106</td><td class="n">2.103 (1750)</td><td class="n">+0.003</td><td class="n">4.3</td></tr>
+  <tr><td>Byte</td><td class="n">256</td><td class="n">1.00</td><td class="n">16.3</td><td class="n">2.086</td><td class="n">2.086 (1750)</td><td class="n">+0.000</td><td class="n">4.2</td></tr>
+  <tr><td>Word</td><td class="n">2,048</td><td class="n">1.62</td><td class="n">29.2</td><td class="n"><b>2.081</b></td><td class="n"><b>2.040</b> (1250)</td><td class="n">+0.041</td><td class="n">10.4</td></tr>
+  <tr><td>SentencePiece BPE</td><td class="n">512</td><td class="n">1.76</td><td class="n">29.3</td><td class="n">2.168</td><td class="n">2.118 (1250)</td><td class="n">+0.050</td><td class="n">14.0</td></tr>
+  <tr><td>SentencePiece BPE</td><td class="n">2,048</td><td class="n">2.41</td><td class="n">43.4</td><td class="n">2.366</td><td class="n">2.100 (500)</td><td class="n">+0.266</td><td class="n">52.1</td></tr>
+  <tr><td>Word</td><td class="n">8,192</td><td class="n">1.98</td><td class="n">36.6</td><td class="n">2.300</td><td class="n">2.094 (750)</td><td class="n">+0.206</td><td class="n">23.4</td></tr>
+</table>
+<p class="note"><b>Table 1.</b> Same model and the same 16.4M-token budget for every tokenizer (seed 1337). Passes = epochs over the training split. Best = lowest validation bpb, evaluated every 250 steps on the full validation split.</p></div>
+
+<p><b>Overfitting and the fix.</b> I picked word-8192. Its validation bpb is lowest at step 750 (about 14 passes) and then climbs by 0.21 while its training loss keeps falling. The large output layer adds to the problem: 8,192 × 256 = 2.1M embedding parameters on top of 3.1M in the rest of the model. I tested two fixes, each with 2 seeds: <b>early stopping</b> built into the schedule (<code>train.max_steps=750</code>, so the cosine decay ends at the best point), and <b>more regularization</b> (<code>model.dropout=0.3</code> instead of 0.1, for the full 2,000 steps).</p>
+<div class="tbl"><table>
+  <tr><th>Word-8192 run</th><th class="n">Final val bpb (mean ± sd)</th><th class="n">Best val bpb</th><th class="n">Paired Δ vs. baseline (per seed)</th><th class="n">Paired p</th></tr>
+  <tr><td>Baseline: 2,000 steps, dropout 0.1</td><td class="n">2.308 ± 0.011</td><td class="n">2.095</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>Fix 1: early stopping (750-step schedule)</td><td class="n">2.098 ± 0.010</td><td class="n">2.098</td><td class="n">−0.209 (−0.210, −0.209)</td><td class="n">0.002</td></tr>
+  <tr><td>Fix 2: dropout 0.3</td><td class="n"><b>2.067 ± 0.004</b></td><td class="n"><b>2.063</b></td><td class="n"><b>−0.241</b> (−0.251, −0.231)</td><td class="n">0.028</td></tr>
+</table>
+<p class="note"><b>Table 2.</b> Word-8192 and its two fixes, seeds 1337 and 42. Fix 2 against fix 1: −0.032 (−0.041, −0.022), p = 0.19.</p></div>
+
+<figure style="max-width: 92%; margin-left: auto; margin-right: auto;">
+  <img src="../figures/fig1_tokenizers.png" alt="Tokenizer learning curves">
+  <figcaption><b>Figure 1.</b> Validation bpb vs. training tokens. (a) The large vocabularies (word-8192, BPE-2048) reach their best point early and then overfit, while character and byte are still improving at the end. (b) Both fixes remove the overfitting. Dropout 0.3 learns more slowly but ends lowest.</figcaption>
+</figure>
+
+<h3>3.2 Training recipe</h3>
+<div class="tbl" style="break-inside: avoid;"><table>
+  <tr><th>Configuration</th><th class="n">Val bpb (mean ± sd)</th><th class="n">Δ vs. row above (per seed)</th><th class="n">Paired p</th></tr>
+  <tr><td>Textbook GPT: LayerNorm, learned positions, GELU, biases, AdamW + cosine</td><td class="n">2.489 ± 0.004</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr><td>+ RMSNorm/RoPE, no biases</td><td class="n">2.124 ± 0.002</td><td class="n"><b>−0.365</b> (−0.361, −0.369)</td><td class="n">0.008</td></tr>
+  <tr><td>+ WSD schedule (still AdamW)</td><td class="n">2.067 ± 0.000</td><td class="n"><b>−0.057</b> (−0.058, −0.056)</td><td class="n">0.014</td></tr>
+  <tr><td>+ Muon (with WSD)</td><td class="n"><b>1.826 ± 0.003</b></td><td class="n"><b>−0.241</b> (−0.243, −0.239)</td><td class="n">0.006</td></tr>
+  <tr class="sub"><td>Control: Muon with the cosine schedule</td><td class="n">1.839 ± 0.006</td><td class="n">—</td><td class="n">—</td></tr>
+  <tr class="sub"><td>Diagnostic: textbook GPT + RoPE only (LayerNorm and biases kept)</td><td class="n">2.112 ± 0.001</td><td class="n">−0.377 vs. textbook</td><td class="n">0.006</td></tr>
+</table>
+<p class="note"><b>Table 3.</b> 4 × 256 GPT on 16.4M FineWeb tokens, seeds 1337 and 42. Δ is paired by seed (negative = better). The seed noise floor (median within-configuration sd) is 0.0024 bpb.</p></div>
+
+<p><b>Separating the schedule from the optimizer.</b> The control completes a 2 × 2 grid. Switching AdamW → Muon gains 0.285 bpb under cosine (p = 0.012) and 0.241 under WSD (p = 0.006). Switching cosine → WSD gains 0.057 with AdamW (p = 0.014) but only 0.013 with Muon (p = 0.10). Most of Muon's gain therefore does not depend on the schedule, and WSD helps much less once Muon is used.</p>
+
+<div class="row">
+  <figure style="flex: 1.45;"><img src="../figures/fig2_recipe_curves.png" alt="Recipe curves"><figcaption><b>Figure 2.</b> Validation bpb during training, mean of 2 seeds; the band (barely visible) is the seed range. The textbook GPT stalls early. WSD overtakes cosine only in the final decay.</figcaption></figure>
+  <figure style="flex: 1;"><img src="../figures/fig2_recipe_summary.png" alt="Recipe final bpb"><figcaption><b>Figure 3.</b> Final bpb for each configuration: dots are the two seeds, the tick is the mean.</figcaption></figure>
+</div>
+
+<h3>3.3 Scaling at a fixed token budget</h3>
+<div class="tbl" style="break-inside: avoid;"><table>
+  <tr><th>Model (dim × layers)</th><th class="n">Non-embedding params</th><th class="n">Tokens</th><th class="n">Tokens / param</th><th class="n">Train FLOPs (6ND)</th><th class="n">Val bpb</th><th class="n">Δ per doubling of N</th></tr>
+  <tr><td>128 × 2</td><td class="n">0.39M</td><td class="n">8.2M</td><td class="n">20.8</td><td class="n">1.9 × 10<sup>13</sup></td><td class="n">2.234</td><td class="n">—</td></tr>
+  <tr><td>192 × 3</td><td class="n">1.33M</td><td class="n">8.2M</td><td class="n">6.2</td><td class="n">6.5 × 10<sup>13</sup></td><td class="n">2.138</td><td class="n">−0.055</td></tr>
+  <tr><td>256 × 4</td><td class="n">3.15M</td><td class="n">8.2M</td><td class="n">2.6</td><td class="n">1.5 × 10<sup>14</sup></td><td class="n">2.089</td><td class="n">−0.040</td></tr>
+  <tr><td>320 × 5</td><td class="n">6.15M</td><td class="n">8.2M</td><td class="n">1.3</td><td class="n">3.0 × 10<sup>14</sup></td><td class="n">2.053</td><td class="n">−0.037</td></tr>
+  <tr><td>384 × 6</td><td class="n">10.62M</td><td class="n">8.2M</td><td class="n">0.8</td><td class="n">5.2 × 10<sup>14</sup></td><td class="n">2.022</td><td class="n">−0.039</td></tr>
+  <tr class="sub"><td>256 × 4 on 2× tokens</td><td class="n">3.15M</td><td class="n">16.4M</td><td class="n">5.2</td><td class="n">3.1 × 10<sup>14</sup></td><td class="n" style="font-style: normal;"><b>1.884</b></td><td class="n">—</td></tr>
+</table>
+<p class="note"><b>Table 4.</b> Model-size sweep, seed 1337. A linear fit of bpb against log(N) gives −0.146 bpb per 10× parameters. Starting from 256 × 4, about 2× the parameters (320 × 5) gains 0.036 bpb, and 2× the tokens gains 0.204 bpb, at nearly the same FLOPs.</p></div>
+
+<figure style="max-width: 74%; margin-left: auto; margin-right: auto;">
+  <img src="../figures/fig3_scaling.png" alt="Scaling plots">
+  <figcaption><b>Figure 4.</b> (a) Validation bpb against non-embedding parameters at a fixed 8.2M tokens. Each doubling is worth a nearly constant 0.04 bpb, so on a log axis the curve has not flattened yet. (b) The same runs against training FLOPs. The orange diamond is the 256 × 4 model trained on 2× the tokens: for the same compute as the 320 × 5 model, it is 0.17 bpb better.</figcaption>
+</figure>
+
+<h2>4. Analysis</h2>
+<p><b>Tokenizers.</b> The tokenizer that wins depends on whether you look at the final checkpoint or the best one. A large vocabulary turns the fixed token budget into many more passes (29–43 against 16 for characters), so word-8192 and BPE-2048 peak within the first 500–750 steps and then memorize. Character and byte are still improving at the end. My six final numbers are within 0.02 bpb of the tutorial's reference table, which suggests the pipeline is correct. Both fixes work. Dropout beats early stopping on both seeds, by 2–4× the seed spread, but with p = 0.19 at 2 seeds I would call that likely rather than resolved.</p>
+<p><b>Bug or genuine result?</b> One number looked suspicious: the RMSNorm/RoPE step gives −0.365 bpb, about 8× the tutorial's −0.046 at 49M tokens. The diagnostic run shows the entire gain comes from <i>RoPE</i>. RoPE alone gives −0.377, and RMSNorm without biases is then slightly worse (+0.012, p = 0.04). The textbook model's <i>training</i> loss also stays near 4.3 from step 500 to step 750 (4.18 at the end, against 3.54 with RoPE), so the problem is slow optimization, not overfitting. I treat this as a genuine effect of the small budget rather than a bug. The learned-position code is a single addition, <code>tok_emb + pos_emb</code>, and the same model trains normally in the tutorial's longer run. Learned positions must learn 512 separate vectors before attention can use relative offsets, while RoPE builds relative position in from the first step. With only 16M tokens, the textbook model spends much of its budget on that plateau.</p>
+
+<h2>5. Answers to the questions</h2>
+<p class="q"><b class="lead">Q1. Why can't per-token loss be used to compare tokenizers?</b> Because a "token" is a different amount of text for each tokenizer, so per-token losses measure different tasks. Cross-entropy per token is the cost of predicting one token. For characters that is one byte; for BPE-2048 it is 2.41 bytes on average. Predicting a 2.4-byte chunk is a harder, higher-entropy prediction than predicting one character, so a large-vocabulary model shows a higher per-token loss and perplexity even if it describes the text just as well. The starting point differs too: an untrained model scores about ln V, which is 4.2 nats for characters and 9.0 for word-8192. My runs show the effect directly. The word-2048 model has a per-token perplexity of 10.4 against 4.3 for characters, which looks 2.4× worse, yet it is the <i>better</i> model: 2.081 against 2.106 bpb. Bits per byte fixes this by dividing the total loss by the number of UTF-8 bytes, bpb = (ℒ / ln 2) × (N<sub>tokens</sub> / N<sub>bytes</sub>). The byte count of the validation text is the same for every tokenizer, so bpb compares how well each model compresses the same text. Per-token loss remains fine for comparing runs that share one tokenizer, such as word-8192 and its two fixes.</p>
+
+<p class="q"><b class="lead">Q2. Which recipe change mattered most at your budget? Did any published improvement not reproduce? Why might that be?</b> <b>RoPE mattered most</b> (−0.377 bpb by itself), and <b>Muon</b> was a close second (−0.24 to −0.29 depending on the schedule; §3.2). Together they account for nearly all of the 0.663 bpb gap between the textbook GPT and the full recipe. WSD was worth −0.057 with AdamW. Three published improvements did not reproduce, or mostly disappeared, at this budget:</p>
+<ol>
+  <li><b>RMSNorm and removing biases</b> made the model slightly worse: +0.012 bpb, on both seeds (p = 0.04), about 5× the noise floor.</li>
+  <li><b>WSD on top of Muon</b> gave only −0.013 (p = 0.10). In a step-by-step chain, WSD gets credit for −0.057, but that credit applies only to AdamW. The two changes are not additive, which is why the control run is needed.</li>
+  <li><b>SwiGLU</b> (one seed, not part of the chain): the scaling run trained on 16.4M tokens has the same size, data and Muon + WSD recipe as "+ Muon", except for SwiGLU. It reached 1.884 against 1.826 with GELU, matching the tutorial's own negative SwiGLU result.</li>
+</ol>
+<p class="q">Why might they fail to reproduce? First, <b>scale and budget</b>. These changes were published for models of hundreds of millions of parameters trained on billions of tokens. RMSNorm and bias removal are mainly sold on speed and training stability, and a 3.4M-parameter model trained for 16M tokens has no instability for them to fix. Second, <b>hyperparameters</b>. Every configuration reuses the tutorial's learning rates, which were tuned for other settings. A change that needs a different learning rate, as SwiGLU and RMSNorm often do, is judged unfairly at the baseline's rate. Third, <b>interactions</b>. Muon's orthogonalized updates already make fast progress at a high learning rate, so the extra annealing that WSD provides has less left to gain. Finally, <b>the baseline itself depends on the budget</b>. RoPE's huge gain here is mostly a sign that learned positions are slow to train with only 16M tokens. The tutorial measured only −0.046 at 49M tokens. A published gain is a measurement at one budget, not a constant.</p>
+
+<p class="q"><b class="lead">Q3. With your compute, would you rather have a 2× larger model or 2× more tokens?</b> <b>2× more tokens, by a wide margin.</b> The scaling plot (Figure 4a) shows that each doubling of non-embedding parameters is worth about 0.04 bpb at this budget (−0.040, −0.037, −0.039 for the last three steps). The direct test in Table 4 confirms it. For essentially the same extra compute, the ≈2× larger model (320 × 5) gains 0.036 bpb, while the 256 × 4 model trained on 2× tokens gains 0.204 bpb, more than 5× as much. Its 1.884 bpb is also better than the largest model in the sweep (384 × 6, 2.022), which used 1.7× more compute. The reason is the tokens-per-parameter ratio. Every model above the smallest one gets fewer than 7 tokens per parameter, far below the compute-optimal ratio of about 20 from Chinchilla, so extra capacity has too little data to use. On a log axis the size curve has not flattened yet, but each doubling of parameters costs 2× the FLOPs for a fixed 0.04 bpb. Returns per FLOP therefore shrink steadily, while extra tokens are cheap: the 16.4M-token run used only 16% of one FineWeb shard. I would only switch to growing the model once the tokens per parameter approached 20.</p>
+
+<h2>6. Conclusion and limitations</h2>
+<p>At this small budget, the effect of an idea depends strongly on how much budget it is given. Large vocabularies win or lose depending on how many passes they get over the data. Most of the recipe gain comes from RoPE and Muon. WSD adds little once Muon is used, and RMSNorm and SwiGLU did not help. For a fixed amount of compute, more tokens beat a larger model by about 5×.</p>
+<p><b>Limitations:</b> small budgets, because everything ran on a 4-core CPU; one seed for Part 1 and Part 3 (except the word-8192 fix study); with 2 seeds, each paired p-value rests on one degree of freedom, so I rely mainly on effect sizes relative to the 0.0024-bpb noise floor; learning rates were not re-tuned per configuration or model size; 6ND ignores attention FLOPs, which add roughly 10–35% at context length 512; and two of the eight tokenizers, GPT-2 BPE among them, were skipped.</p>
+
+</body>
+</html>
