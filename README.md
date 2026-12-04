@@ -1,6 +1,6 @@
 # CMPE 258 HW2: Tokenizers and pre-training on web text (Parts 1–2)
 
-Report: `CMPE_258_HW2_Report.pdf`. Everything else in this repo supports it. No checkpoints or datasets are included.
+Report: `CMPE_258_HW2_Report.pdf` (repo: https://github.com/AaronChandler976/CMPE_258_HW2). Everything else in this repo supports it. No checkpoints or datasets are included.
 
 | Folder | Contents |
 |---|---|
